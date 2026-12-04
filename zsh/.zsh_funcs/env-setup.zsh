@@ -116,9 +116,14 @@ clw/env-setup-arch() {
     mirror_cmd="cp /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.bak && sed -i '1i Server = https://mirrors.tuna.tsinghua.edu.cn/archlinux/\$repo/os/\$arch' /etc/pacman.d/mirrorlist && "
     print -P "%F{33}[env]%f mirrorlist 未配置国内源，将前插 TUNA"
   fi
-  # rust/go 工具链缺失时一并装（pacman 仓库自带）
+  # rust/go 工具链缺失时一并装（pacman 仓库自带）；Rust 增强件（procs/dust/bottom）
+  # Arch 仓库全有，跟随 --needed 一并装上（Debian/Ubuntu 无包走 cargo 兜底）
   (( $+commands[cargo] )) || pkgs+=(rust)
   (( $+commands[go] ))    || pkgs+=(go)
+  local extra
+  for extra in $CLW_ENV_RUST_EXTRA; do
+    (( $+commands[$extra] )) || pkgs+=($extra)
+  done
   # 必须用 -Syu（完整升级与新包同一事务）：-Sy + 只装新包会造成部分升级，
   # 仓库里新 openssl 等库与已装系统包 ABI 不一致时 pacman 会拒绝事务
   # （报 "installing openssl breaks dependency libcrypto.so=3-64"）
