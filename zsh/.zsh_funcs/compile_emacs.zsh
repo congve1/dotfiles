@@ -6,7 +6,9 @@ compile_emacs() {
     local prefix="${2:-/usr/local}"
     local clean="${3:-true}"
     local src_dir="${HOME}/src/emacs"
-    local repo_url="https://github.com/emacs-mirror/emacs.git"
+    # Gitee 官方镜像（gitee.com/mirrors/emacs），国内直连可 clone；
+    # 镜像同步偶有滞后，需要最新提交时改回 https://github.com/emacs-mirror/emacs.git
+    local repo_url="https://gitee.com/mirrors/emacs.git"
 
     # --------------------------
     # 2. 准备源码目录（避免 WSL2 挂载盘性能问题）

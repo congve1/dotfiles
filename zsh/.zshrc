@@ -1,4 +1,15 @@
 # ==============================================================================
+# 首启环境自检：按发行版家族更新镜像源 + 补装必备二进制（fzf/eza/zoxide/rg/btop/bat
+# /fd/git/curl + procs/dust/bottom，Rust/Go 工具链缺失时自动装，cargo/go 走国内镜像）。
+# 必须置于 p10k instant prompt 之前——交互输入（sudo 密码）约束。
+# 全齐后仅一次 stamp 检查，零输出零开销；手动重跑：clw/env-setup
+# ==============================================================================
+if [[ -f ${HOME}/.zsh_funcs/env-setup.zsh ]]; then
+  source ${HOME}/.zsh_funcs/env-setup.zsh
+  clw/env-check-guard
+fi
+
+# ==============================================================================
 # Powerlevel10k 即时提示符（必须放在文件最顶部，加速终端启动）
 # 所有需要交互式输入(密码/y/n确认)的代码务必写在本段上方
 # ==============================================================================
@@ -7,19 +18,21 @@ if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]
 fi
 
 # ==============================================================================
-# Zinit 插件管理器 自动安装逻辑
+# Zinit 插件管理器（vendor 进配置仓库，零网络依赖）
+# 仓库本体不再 clone GitHub：zshrc 改为直接 source ~/.zsh_vendor/zinit/zinit.zsh。
+# 更新方式：偶尔手动刷新 dotfiles/zsh/.zsh_vendor/zinit/（zinit 已进入稳定维护期）。
 # ==============================================================================
-if [[ ! -f $HOME/.local/share/zinit/zinit.git/zinit.zsh ]]; then
-    print -P "%F{33} %F{220}Installing %F{33}ZDHARMA-CONTINUUM%F{220} Initiative Plugin Manager (%F{33}zdharma-continuum/zinit%F{220})…%f"
-    command mkdir -p "$HOME/.local/share/zinit" && command chmod g-rwX "$HOME/.local/share/zinit"
-    command git clone https://github.com/zdharma-continuum/zinit "$HOME/.local/share/zinit/zinit.git" --depth=1 && \
-        print -P "%F{33} %F{34}Installation successful.%f%b" || \
-        print -P "%F{160} The clone has failed.%f%b"
+ZINIT_HOME="$HOME/.zsh_vendor/zinit"
+if [[ ! -r "$ZINIT_HOME/zinit.zsh" ]]; then
+    print -P "%F{160}缺少 $ZINIT_HOME/zinit.zsh —— 请在 dotfiles 目录执行 stow（.zsh_vendor 未链接）%f%b"
 fi
-
-source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
+source "$ZINIT_HOME/zinit.zsh" 2>/dev/null
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
+
+# zsh-completions 补全集已 vendor 进 ~/.zsh_vendor/zsh-completions（目录形式无法
+# 走 snippet），加入 fpath 供下方唯一的 compinit 扫描（须在 compinit 之前）
+fpath=("$HOME/.zsh_vendor/zsh-completions" $fpath)
 
 # ==============================================================================
 # ZSH 原生基础环境配置
@@ -35,67 +48,66 @@ unsetopt beep
 # 的启动警告；zsh 选项在无终端时静默跳过。
 setopt no_flow_control
 
+# ==============================================================================
+# 片段与插件：全部走 jsDelivr CDN（运营级，国内直连稳定，不再依赖 GitHub）
+# snippet 由 zinit 缓存到本地；zinit update 时重新从 jsDelivr 拉取。
+# ==============================================================================
 # OMZ 公共库（去掉 completion.zsh —— compinit 统一由下方 zsh-syntax-highlighting 入口执行）
-zinit lucid for OMZ::lib/key-bindings.zsh
+zinit lucid for \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/lib/key-bindings.zsh
 # 注意：不要加载 theme-and-appearance.zsh —— 它会在延迟加载时把 ls 别名改回
 # `ls --color=tty`（覆盖下面的 eza）；其 prompt_subst 由 p10k 设置，
 # LS_COLORS 已由本文件下方的 dircolors 块生成。
 zinit wait lucid for \
-    OMZ::lib/git.zsh \
-    OMZ::lib/clipboard.zsh \
-    OMZ::lib/correction.zsh \
-    OMZ::plugins/git/git.plugin.zsh \
-    OMZ::plugins/git-extras/git-extras.plugin.zsh
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/lib/git.zsh \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/lib/clipboard.zsh \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/lib/correction.zsh \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/plugins/git/git.plugin.zsh \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/plugins/git-extras/git-extras.plugin.zsh
 
 # history 库会 setopt share_history（跨会话共享历史），与本文件显式配置的
 # INC_APPEND_HISTORY 语义冲突；加载后立即关掉，保留 omz_history 命令
-zinit wait lucid atload'unsetopt share_history' for OMZ::lib/history.zsh
-
-# 补全源：只注册，不跑 compinit（全 shell 唯一的 compinit 在 zsh-syntax-highlighting 的 atinit 里）
-zinit wait lucid blockf for zsh-users/zsh-completions
+zinit wait lucid atload'unsetopt share_history' for \
+    https://cdn.jsdelivr.net/gh/ohmyzsh/ohmyzsh@master/lib/history.zsh
 
 # zsh-syntax-highlighting（唯一 compinit 入口；轻量版，WSL 下每键开销小）
-zinit wait"0" lucid for \
+# 需要整个目录（highlighters/ 子目录），snippet 单文件拉不动 → vendor 本地加载
+zinit wait"0" lucid pick"zsh-syntax-highlighting.zsh" for \
     atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" \
-    zsh-users/zsh-syntax-highlighting
+    $HOME/.zsh_vendor/zsh-syntax-highlighting
 
 # zsh-autosuggestions 幽灵提示已停用（用 fzf Ctrl+R 搜历史替代）。
 # 想恢复时取消下面三行注释即可（atload 必须紧贴插件上一行）：
 # zinit wait"0" lucid for \
 #     atload"bindkey '^J' autosuggest-accept" \
-#     zsh-users/zsh-autosuggestions
+#     https://cdn.jsdelivr.net/gh/zsh-users/zsh-autosuggestions@master/zsh-autosuggestions.zsh
 # 只想调淡灰字而不关插件的话，改用：
 # ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=244'
 
 # forgit git交互式工具 + 自动配对
 zinit wait"1" lucid for \
     atinit"forgit_ignore='fgi'" \
-    wfxr/forgit \
-    hlissner/zsh-autopair
+    https://cdn.jsdelivr.net/gh/wfxr/forgit@master/forgit.plugin.zsh \
+    https://cdn.jsdelivr.net/gh/hlissner/zsh-autopair@master/autopair.zsh
 
 # ==============================================================================
-# fzf：gh-r 装二进制（主仓库 release 自带二进制资产；fzf-bin 已废弃勿用）
-# as"program" + pick 只软链 fzf 到 $ZPFX/bin，插件目录不进 PATH，
-# 目录里的 install 等脚本不会泄漏（上次 debtap 报错的根源）
+# fzf：pacman 安装（extra 仓库，清华镜像），不再走 zinit gh-r 下载二进制
 # ==============================================================================
-zinit ice lucid wait"1" from"gh-r" as"program" pick"fzf" bpick"*linux_amd64.tar.gz"
-zinit light junegunn/fzf
-
 zinit ice lucid wait"1" as"completion"
-zinit snippet https://raw.githubusercontent.com/junegunn/fzf/master/shell/completion.zsh
+zinit snippet https://cdn.jsdelivr.net/gh/junegunn/fzf@master/shell/completion.zsh
 
 zinit ice lucid wait"1"
-zinit snippet https://raw.githubusercontent.com/junegunn/fzf/master/shell/key-bindings.zsh
+zinit snippet https://cdn.jsdelivr.net/gh/junegunn/fzf@master/shell/key-bindings.zsh
 
-# fzf-tab 放在 compinit 之后（wait"2"）
-zinit ice lucid wait"2"
-zinit light Aloxaf/fzf-tab
+# fzf-tab 放在 compinit 之后（wait"2"）；需要 lib/ 子目录 → vendor 本地加载
+zinit ice lucid wait"2" pick"fzf-tab.plugin.zsh"
+zinit light $HOME/.zsh_vendor/fzf-tab
 
 # fzf 全局外观：高度/反序/边框
 export FZF_DEFAULT_OPTS='--height=40% --layout=reverse --border'
 # ctrl+t 搜文件，右侧用 eza 预览（没装 fd 时自动兜底用 find）
 export FZF_CTRL_T_COMMAND='fd --type f --hidden --exclude .git 2>/dev/null || find . -type f -not -path "*/.git/*"'
-export FZF_CTRL_T_OPTS="--preview 'eza -1 --color=always {} 2>/dev/null || cat {}'"
+export FZF_CTRL_T_OPTS="--preview 'bat --style=plain --color=always {} 2>/dev/null || eza -1 --color=always {} 2>/dev/null || cat {}'"
 # alt+c 搜目录并 cd
 export FZF_ALT_C_OPTS="--preview 'eza -1 --color=always {}/'"
 
@@ -129,11 +141,9 @@ zstyle ':fzf-tab:*' use-fzf-default-opts yes
 zstyle ':fzf-tab:*' switch-group '<' '>'
 
 # ==============================================================================
-# eza：exa 的社区维护 fork，gh-r 装二进制（tar.gz 顶层即 eza 可执行文件）
+# eza：pacman 安装（extra 仓库，清华镜像），不再走 zinit gh-r 下载二进制
 # ==============================================================================
-zinit ice lucid wait"1" from"gh-r" as"program" pick"eza" bpick"*x86_64-unknown-linux-gnu.tar.gz"
-zinit light eza-community/eza
-# eza 由 zinit 安装：未装好（首次下载失败）时保留系统 ls，避免 alias 指向不存在的命令
+# eza 未装好时保留系统 ls，避免 alias 指向不存在的命令
 if command -v eza >/dev/null 2>&1; then
   alias ls='eza'
   alias ll='eza -l --git'
@@ -143,19 +153,36 @@ alias win_ssh='/mnt/c/Windows/System32/OpenSSH/ssh.exe'
 alias win_scp='/mnt/c/Windows/System32/OpenSSH/scp.exe'
 
 # ==============================================================================
-# zoxide：gh-r 装二进制，加载完成后立刻 init（自带 z 跳转 / zi 交互式跳转）
+# 现代工具交互式替换（由 env-setup 补装；alias 只影响交互，脚本不受影响）
+# 注意：find 不替换为 fd（语义不同）；grep 不替换为 rg（脚本兼容），均独立使用
 # ==============================================================================
-zinit ice lucid wait"0" from"gh-r" as"program" pick"zoxide" \
-     bpick"*x86_64-unknown-linux-musl.tar.gz" \
-     atload'eval "$(zoxide init zsh)"'
-zinit light ajeetdsouza/zoxide
+# bat：cat → bat（Ubuntu/Debian 里二进制叫 batcat；--paging=never 避免管道分页）
+local _bat_bin
+if (( $+commands[bat] )); then
+  _bat_bin="bat"
+elif (( $+commands[batcat] )); then
+  _bat_bin="batcat"
+fi
+[[ -n $_bat_bin ]] && alias cat="$_bat_bin --paging=never"
+(( $+commands[btop] ))  && alias top='btop'
+(( $+commands[procs] )) && alias ps='procs'
+(( $+commands[dust] ))  && alias du='dust'
+unset _bat_bin
 
-# alacritty 补全（必须用 raw 地址，/blob/ 返回的是 HTML）
+# ==============================================================================
+# zoxide：pacman 安装（extra 仓库），加载后立刻 init（自带 z 跳转 / zi 交互式跳转）
+# ==============================================================================
+if (( $+commands[zoxide] )); then
+  eval "$(zoxide init zsh)"
+fi
+
+# alacritty 补全
 zinit ice lucid wait"1" as"completion"
-zinit snippet https://raw.githubusercontent.com/alacritty/alacritty/master/extra/completions/_alacritty
+zinit snippet https://cdn.jsdelivr.net/gh/alacritty/alacritty@master/extra/completions/_alacritty
 
 # 可能是最好的主题提示，在zsh下有极高的性能
-zinit ice depth=1
+# romkatv 官方维护 Gitee 镜像；from ice 的值会直接作为 clone 主机名拼接
+zinit ice depth=1 from="gitee.com"
 zinit light romkatv/powerlevel10k
 
 # ==============================================================================
@@ -254,6 +281,8 @@ fi
 [[ -f ${HOME}/.zsh_funcs/p.zsh ]] && source ${HOME}/.zsh_funcs/p.zsh
 
 export NVM_DIR="$HOME/.nvm"
+# node 二进制下载走 npmmirror（国内运营级镜像），nvm 装/切版本不再依赖 nodejs.org
+export NVM_NODEJS_ORG_MIRROR="https://npmmirror.com/mirrors/node"
 # 懒加载 nvm：首次调用 nvm/node/npm/npx 时才真正 source nvm.sh（省 300~800ms 启动）
 _lazy_nvm() {
   local cmd=$1
